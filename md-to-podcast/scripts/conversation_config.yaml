@@ -27,6 +27,21 @@ engagement_techniques:
   - "専門用語は初出で必ず噛み砕く"
   - "日本語として自然な相槌と接続詞を使う"
 creativity: 0.7
+text_to_speech:
+  edge:
+    default_voices:
+      question: "ja-JP-NanamiNeural"
+      answer: "ja-JP-KeitaNeural"
+  openai:
+    default_voices:
+      question: "shimmer"
+      answer: "onyx"
+    model: "tts-1-hd"
+  elevenlabs:
+    default_voices:
+      question: "Chris"
+      answer: "Jessica"
+    model: "eleven_multilingual_v2"
 user_instructions: |
   - 入力は複数 Markdown を連結したもの。各チャンクは `# --- source: <path> ---` で区切られている
   - 相反する情報がある場合は一方に寄らず両論併記する

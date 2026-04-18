@@ -13,13 +13,34 @@ license: MIT
 ## 前提
 
 - Python 3.10+
-- `pip install podcastfy`
+- Podcastfy とその未宣言依存 (playwright, pyyaml)
 - いずれかの LLM API キー (環境変数)
   - `GEMINI_API_KEY` — Gemini (推奨: 2M context, Flash は激安)
   - `ANTHROPIC_API_KEY` — Claude (日本語対話の自然さ)
   - `OPENAI_API_KEY` — OpenAI
   - `OLLAMA_HOST` + ローカル Ollama — 完全オフライン用途
 - TTS は既定で `edgetts` (無料/鍵不要) を使う。品質を上げたい場合は `OPENAI_API_KEY` か `ELEVENLABS_API_KEY`
+
+### セットアップ (uv 推奨)
+
+```bash
+# プロジェクト直下に venv 作成
+uv venv .venv-podcast --python 3.11
+source .venv-podcast/bin/activate
+uv pip install podcastfy playwright pyyaml
+
+# 以降 activate したシェルでそのまま動く
+./scripts/generate.sh --input ./docs
+```
+
+activate したくない場合は `PYTHON_BIN` 環境変数か `--python` フラグで venv の python を明示:
+
+```bash
+uv pip install --python .venv-podcast/bin/python podcastfy playwright pyyaml
+PYTHON_BIN=.venv-podcast/bin/python ./scripts/generate.sh --input ./docs
+```
+
+なお素の `pip install podcastfy playwright pyyaml` でも動くが、uv の方が解決/インストールが速い。
 
 > **守秘義務が厳しい場合**: `--llm ollama --tts edge` を指定する。ただし edge-tts は Microsoft のサーバを経由するため、厳密な「社外送信ゼロ」にしたい場合は別途ローカル TTS (Kokoro / Piper 等) に差し替える。
 
@@ -46,7 +67,8 @@ license: MIT
 | `--llm` | `gemini` | `gemini` / `claude` / `openai` / `ollama` |
 | `--model` | モデル自動選択 | 明示指定 (例: `gemini-2.5-flash`, `claude-sonnet-4-6`) |
 | `--tts` | `edge` | `edge` / `openai` / `elevenlabs` / `gemini` |
-| `--lang` | `ja` | 出力言語 |
+| `--lang` | `ja` | 出力言語 (ja/en/zh/ko/fr/de/es) |
+| `--python` | `$PYTHON_BIN` または `python3` | 使用する Python 実行ファイル |
 | `--longform` | オフ | 長尺 (30分+) モード |
 | `--transcript-only` | オフ | 台本のみ生成 (mp3 なし) |
 
@@ -69,8 +91,9 @@ license: MIT
    - ユーザーの発話から対象ディレクトリ/ファイルを特定する
    - 出力先、言語、LLM の希望を尋ねる。既定は `日本語 / Gemini Flash / edge-tts`
 2. **環境チェック**
-   - `python -c "import podcastfy"` で未導入なら `pip install podcastfy` をユーザーに促す
+   - `"${PYTHON_BIN:-python3}" -c "import podcastfy"` で未導入なら `uv pip install podcastfy playwright pyyaml` (または `pip install ...`) をユーザーに促す
    - 選択された LLM に応じた環境変数が設定されているか確認
+   - venv 運用なら `PYTHON_BIN` を明示するよう促す
 3. **実行**
    - `scripts/generate.sh` を上記オプションで呼び出す
    - 実行中は Podcastfy のログを転送し、進捗をユーザーに見せる

@@ -38,7 +38,14 @@ def main() -> int:
     if args.tts_model:
         kwargs["tts_model"] = args.tts_model
     if args.conversation_config:
-        kwargs["conversation_config"] = args.conversation_config
+        # Python API は dict を期待する (CLI モジュールがパス→dict 変換を担っている)
+        try:
+            import yaml  # type: ignore
+        except ImportError:
+            print("error: PyYAML が必要です: pip install pyyaml", file=sys.stderr)
+            return 2
+        with open(args.conversation_config, "r", encoding="utf-8") as fh:
+            kwargs["conversation_config"] = yaml.safe_load(fh) or {}
     if args.transcript_only:
         kwargs["transcript_only"] = True
     if args.longform:

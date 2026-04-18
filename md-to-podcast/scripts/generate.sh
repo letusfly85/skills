@@ -19,9 +19,25 @@ Options:
   --tts NAME           edge | openai | elevenlabs | gemini (default: edge)
   --lang CODE          出力言語 (default: ja)
   --config PATH        conversation_config.yaml パス (default: 同梱)
+  --python PATH        Python 実行ファイル (default: $PYTHON_BIN または python3)
   --longform           長尺モード (30 分以上)
   --transcript-only    台本のみ生成し TTS をスキップ
   -h, --help           このヘルプを表示
+
+環境変数:
+  PYTHON_BIN           使用する Python 実行ファイル (例: .venv/bin/python)
+                       --python フラグで上書き可能
+
+uv でのセットアップ例:
+  uv venv .venv --python 3.11
+  source .venv/bin/activate
+  uv pip install podcastfy playwright pyyaml
+  ./scripts/generate.sh --input ./docs
+
+または activate せずに:
+  uv venv .venv --python 3.11
+  uv pip install --python .venv/bin/python podcastfy playwright pyyaml
+  PYTHON_BIN=.venv/bin/python ./scripts/generate.sh --input ./docs
 USAGE
 }
 
@@ -32,6 +48,7 @@ MODEL=""
 TTS="edge"
 LANG_CODE="ja"
 CONFIG="${CONFIG_DEFAULT}"
+PYTHON="${PYTHON_BIN:-python3}"
 LONGFORM=0
 TRANSCRIPT_ONLY=0
 
@@ -44,6 +61,7 @@ while [[ $# -gt 0 ]]; do
     --tts) TTS="$2"; shift 2 ;;
     --lang) LANG_CODE="$2"; shift 2 ;;
     --config) CONFIG="$2"; shift 2 ;;
+    --python) PYTHON="$2"; shift 2 ;;
     --longform) LONGFORM=1; shift ;;
     --transcript-only) TRANSCRIPT_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -58,13 +76,16 @@ if [[ ${#INPUTS[@]} -eq 0 ]]; then
 fi
 
 # --- 依存チェック ---
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "error: python3 not found" >&2; exit 1
+if ! command -v "${PYTHON}" >/dev/null 2>&1 && [[ ! -x "${PYTHON}" ]]; then
+  echo "error: python not found at '${PYTHON}'" >&2
+  echo "  --python <path> または PYTHON_BIN 環境変数で指定してください" >&2
+  exit 1
 fi
 
-if ! python3 -c "import podcastfy" >/dev/null 2>&1; then
-  echo "error: podcastfy がインストールされていません。以下を実行してください:" >&2
-  echo "  pip install podcastfy" >&2
+if ! "${PYTHON}" -c "import podcastfy" >/dev/null 2>&1; then
+  echo "error: podcastfy が '${PYTHON}' に見つかりません。以下のいずれかでインストールしてください:" >&2
+  echo "  pip install podcastfy playwright pyyaml" >&2
+  echo "  uv pip install --python ${PYTHON} podcastfy playwright pyyaml" >&2
   exit 1
 fi
 
@@ -129,7 +150,7 @@ if [[ ! -s "${COMBINED}" ]]; then
 fi
 
 BYTES=$(wc -c < "${COMBINED}" | tr -d ' ')
-echo "[md-to-podcast] combined input: ${BYTES} bytes, LLM=${LLM}/${MODEL}, TTS=${TTS}, lang=${LANG_CODE}"
+echo "[md-to-podcast] combined input: ${BYTES} bytes, LLM=${LLM}/${MODEL}, TTS=${TTS}, lang=${LANG_CODE}, python=${PYTHON}"
 
 # --- 出力先準備 ---
 OUT_DIR="$(dirname "${OUTPUT}")"
@@ -181,7 +202,7 @@ if [[ "${LONGFORM}" -eq 1 ]]; then
 fi
 
 echo "[md-to-podcast] running podcastfy..."
-python3 "${RUNNER}" "${PY_ARGS[@]}" | tee "${OUT_DIR}/podcastfy.log"
+"${PYTHON}" "${RUNNER}" "${PY_ARGS[@]}" | tee "${OUT_DIR}/podcastfy.log"
 
 # --- 生成物の回収 ---
 LATEST_MP3=$(ls -t ./data/audio/*.mp3 2>/dev/null | head -n 1 || true)

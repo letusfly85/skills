@@ -14,10 +14,18 @@ gh skill install letusfly85/skills md-to-podcast --agent claude-code
 cp -r md-to-podcast ~/.claude/skills/
 ```
 
-依存:
+依存 (uv を推奨):
 
 ```bash
-pip install podcastfy
+uv venv .venv --python 3.11
+source .venv/bin/activate
+uv pip install podcastfy playwright pyyaml
+```
+
+activate せずに使う場合は `PYTHON_BIN` を指定:
+
+```bash
+PYTHON_BIN=.venv/bin/python ./scripts/generate.sh --input ./docs
 ```
 
 使う LLM / TTS に応じて以下のいずれかを設定:
