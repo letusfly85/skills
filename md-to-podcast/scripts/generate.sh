@@ -104,12 +104,15 @@ COMBINED="${WORKDIR}/combined.md"
 
 for path in "${INPUTS[@]}"; do
   if [[ -d "${path}" ]]; then
-    while IFS= read -r -d '' f; do
+    # BSD/GNU 両対応のため、null 区切り (sort -z) を避けて LC_ALL=C sort で並べる。
+    # md ファイル名に改行が含まれるケースは想定しない。
+    while IFS= read -r f; do
+      [[ -z "${f}" ]] && continue
       {
         printf '\n\n# --- source: %s ---\n\n' "${f}"
         cat "${f}"
       } >> "${COMBINED}"
-    done < <(find "${path}" -type f -name '*.md' -print0 | sort -z)
+    done < <(find "${path}" -type f -name '*.md' | LC_ALL=C sort)
   elif [[ -f "${path}" ]]; then
     {
       printf '\n\n# --- source: %s ---\n\n' "${path}"
@@ -126,17 +129,41 @@ if [[ ! -s "${COMBINED}" ]]; then
 fi
 
 BYTES=$(wc -c < "${COMBINED}" | tr -d ' ')
-echo "[md-to-podcast] combined input: ${BYTES} bytes, LLM=${LLM}/${MODEL}, TTS=${TTS}"
+echo "[md-to-podcast] combined input: ${BYTES} bytes, LLM=${LLM}/${MODEL}, TTS=${TTS}, lang=${LANG_CODE}"
 
 # --- 出力先準備 ---
 OUT_DIR="$(dirname "${OUTPUT}")"
 mkdir -p "${OUT_DIR}"
 
-# --- Podcastfy 呼び出し ---
+# --- 言語オーバライドのマージ設定を生成 ---
+case "${LANG_CODE}" in
+  ja) LANG_NAME="Japanese" ;;
+  en) LANG_NAME="English" ;;
+  zh) LANG_NAME="Chinese" ;;
+  ko) LANG_NAME="Korean" ;;
+  fr) LANG_NAME="French" ;;
+  de) LANG_NAME="German" ;;
+  es) LANG_NAME="Spanish" ;;
+  *)  LANG_NAME="${LANG_CODE}" ;;  # 未知のコードはそのまま渡す
+esac
+
+MERGED_CONFIG="${WORKDIR}/conversation_config.yaml"
+if grep -qE '^output_language:' "${CONFIG}"; then
+  sed -E "s|^output_language:.*|output_language: \"${LANG_NAME}\"|" "${CONFIG}" > "${MERGED_CONFIG}"
+else
+  {
+    cat "${CONFIG}"
+    printf '\noutput_language: "%s"\n' "${LANG_NAME}"
+  } > "${MERGED_CONFIG}"
+fi
+
+# --- Podcastfy 呼び出し (argv 制限回避のため Python API 直接) ---
+RUNNER="${SCRIPT_DIR}/_podcastfy_runner.py"
+
 PY_ARGS=(
-  "--text" "$(cat "${COMBINED}")"
+  "--text-file" "${COMBINED}"
   "--llm-model-name" "${MODEL}"
-  "--conversation-config" "${CONFIG}"
+  "--conversation-config" "${MERGED_CONFIG}"
 )
 
 if [[ "${LLM}" == "ollama" ]]; then
@@ -154,7 +181,7 @@ if [[ "${LONGFORM}" -eq 1 ]]; then
 fi
 
 echo "[md-to-podcast] running podcastfy..."
-python3 -m podcastfy.client "${PY_ARGS[@]}" | tee "${OUT_DIR}/podcastfy.log"
+python3 "${RUNNER}" "${PY_ARGS[@]}" | tee "${OUT_DIR}/podcastfy.log"
 
 # --- 生成物の回収 ---
 LATEST_MP3=$(ls -t ./data/audio/*.mp3 2>/dev/null | head -n 1 || true)
