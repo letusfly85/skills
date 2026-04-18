@@ -1,0 +1,50 @@
+# md-to-podcast デフォルト会話設定 (日本語)
+# Podcastfy の conversation_config フォーマットに準拠
+# https://github.com/souzatharsis/podcastfy/blob/main/usage/conversation_custom.md
+
+word_count: 2500
+conversation_style:
+  - "engaging"
+  - "fast-paced"
+  - "informative"
+  - "conversational"
+  - "clear"
+roles_person1: "聞き手。初心者視点で素朴な疑問を投げ、会話の導線を作る"
+roles_person2: "解説役。専門知識を持ち、具体例やアナロジーで噛み砕いて説明する"
+dialogue_structure:
+  - "導入とフック (30秒以内、今日扱うテーマの魅力を端的に)"
+  - "背景・前提の整理 (対象読者が知っておくべき土台)"
+  - "本題 1: 重要ポイントの第一"
+  - "本題 2: 重要ポイントの第二"
+  - "本題 3: 意外なインサイトや注意点"
+  - "まとめと次に読むべきこと"
+podcast_name: "md-to-podcast"
+podcast_tagline: "Markdown を 10 分で聴ける要約対話に"
+output_language: "Japanese"
+engagement_techniques:
+  - "具体例で抽象を地に足のつけて語る"
+  - "聞き手からの質問や反応で対話のテンポを作る"
+  - "専門用語は初出で必ず噛み砕く"
+  - "日本語として自然な相槌と接続詞を使う"
+creativity: 0.7
+text_to_speech:
+  edge:
+    default_voices:
+      question: "ja-JP-NanamiNeural"
+      answer: "ja-JP-KeitaNeural"
+  openai:
+    default_voices:
+      question: "shimmer"
+      answer: "onyx"
+    model: "tts-1-hd"
+  elevenlabs:
+    default_voices:
+      question: "Chris"
+      answer: "Jessica"
+    model: "eleven_multilingual_v2"
+user_instructions: |
+  - 入力は複数 Markdown を連結したもの。各チャンクは `# --- source: <path> ---` で区切られている
+  - 相反する情報がある場合は一方に寄らず両論併記する
+  - 口語体で、書き言葉の箇条書きは避ける
+  - 英語の固有名詞・略語は自然なカタカナ読みに変換する (例: API → エーピーアイ)
+  - 数字は桁が大きい場合「約 1,200 万」のように読みやすく言い換える
