@@ -13,7 +13,7 @@ Usage: generate.sh --input <dir|file> [--input <path> ...] [options]
 
 Options:
   --input PATH         入力 md のディレクトリまたはファイル (複数指定可, 必須)
-  --output PATH        出力 mp3 パス (default: ./out/podcast.mp3)
+  --output PATH        出力 mp3 パス (default: ./out/<入力名>_<timestamp>.mp3)
   --llm NAME           gemini | claude | openai | ollama (default: gemini)
   --model NAME         モデル名を明示指定 (default: LLM に応じて自動)
   --tts NAME           edge | openai | elevenlabs | gemini (default: edge)
@@ -42,7 +42,7 @@ USAGE
 }
 
 INPUTS=()
-OUTPUT="./out/podcast.mp3"
+OUTPUT=""  # 空なら入力名+タイムスタンプで自動生成
 LLM="gemini"
 MODEL=""
 TTS="edge"
@@ -152,9 +152,27 @@ fi
 BYTES=$(wc -c < "${COMBINED}" | tr -d ' ')
 echo "[md-to-podcast] combined input: ${BYTES} bytes, LLM=${LLM}/${MODEL}, TTS=${TTS}, lang=${LANG_CODE}, python=${PYTHON}"
 
+# --- 出力ファイル名の自動生成 ---
+# --output 未指定なら、最初の入力ベース名 (英数字と _ のみに sanitize) + タイムスタンプ
+if [[ -z "${OUTPUT}" ]]; then
+  FIRST="${INPUTS[0]}"
+  # 末尾 / を除去してベース名を取得
+  RAW_BASE="$(basename "${FIRST%/}")"
+  # 拡張子 .md を落とす (ファイル直接指定時用)
+  RAW_BASE="${RAW_BASE%.md}"
+  # 英数字と _ 以外を _ に置換し、連続 _ を 1 つに、先頭/末尾の _ を除去
+  SLUG="$(printf '%s' "${RAW_BASE}" | LC_ALL=C sed 's/[^A-Za-z0-9_]/_/g' | sed -E 's/_+/_/g; s/^_//; s/_$//')"
+  [[ -z "${SLUG}" ]] && SLUG="podcast"
+  TS="$(date +%Y%m%d_%H%M%S)"
+  OUTPUT="./out/${SLUG}_${TS}.mp3"
+  echo "[md-to-podcast] auto-named output: ${OUTPUT}"
+fi
+
 # --- 出力先準備 ---
 OUT_DIR="$(dirname "${OUTPUT}")"
 mkdir -p "${OUT_DIR}"
+# mp3 ファイル名のステム (拡張子なし) を transcript に流用
+OUT_STEM="$(basename "${OUTPUT}" .mp3)"
 
 # --- 言語オーバライドのマージ設定を生成 ---
 case "${LANG_CODE}" in
@@ -202,7 +220,7 @@ if [[ "${LONGFORM}" -eq 1 ]]; then
 fi
 
 echo "[md-to-podcast] running podcastfy..."
-"${PYTHON}" "${RUNNER}" "${PY_ARGS[@]}" | tee "${OUT_DIR}/podcastfy.log"
+"${PYTHON}" "${RUNNER}" "${PY_ARGS[@]}" | tee "${OUT_DIR}/${OUT_STEM}.log"
 
 # --- 生成物の回収 ---
 LATEST_MP3=$(ls -t ./data/audio/*.mp3 2>/dev/null | head -n 1 || true)
@@ -214,7 +232,7 @@ if [[ -n "${LATEST_MP3}" && "${TRANSCRIPT_ONLY}" -eq 0 ]]; then
 fi
 
 if [[ -n "${LATEST_TXT}" ]]; then
-  TRANSCRIPT_OUT="${OUT_DIR}/transcript.txt"
+  TRANSCRIPT_OUT="${OUT_DIR}/${OUT_STEM}.transcript.txt"
   cp "${LATEST_TXT}" "${TRANSCRIPT_OUT}"
   echo "[md-to-podcast] transcript: ${TRANSCRIPT_OUT}"
 fi

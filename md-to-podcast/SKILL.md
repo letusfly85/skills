@@ -63,7 +63,7 @@ PYTHON_BIN=.venv-podcast/bin/python ./scripts/generate.sh --input ./docs
 | オプション | 既定 | 説明 |
 |---|---|---|
 | `--input` | 必須 | 対象 md ディレクトリまたはファイル群 |
-| `--output` | `./out/podcast.mp3` | 出力 mp3 パス |
+| `--output` | `./out/<slug>_<timestamp>.mp3` | 出力 mp3 パス (未指定なら入力名+日時で自動命名) |
 | `--llm` | `gemini` | `gemini` / `claude` / `openai` / `ollama` |
 | `--model` | モデル自動選択 | 明示指定 (例: `gemini-2.5-flash`, `claude-sonnet-4-6`) |
 | `--tts` | `edge` | `edge` / `openai` / `elevenlabs` / `gemini` |
@@ -101,6 +101,22 @@ PYTHON_BIN=.venv-podcast/bin/python ./scripts/generate.sh --input ./docs
    - 出力 mp3 のパスを提示
    - 同時に生成される `out/transcript.txt` の冒頭 20 行程度を貼って品質確認を促す
    - 気に入らない場合のパラメータ調整提案 (モデル差し替え / ペルソナ変更 / longform 切替)
+
+## 出力ファイル名
+
+既定では **入力パスのベース名 (英数字と `_` のみに sanitize) + タイムスタンプ** で自動命名される。毎回ユニークになるので上書きを気にせず走らせられる。
+
+例:
+```
+./scripts/generate.sh --input ./x
+# → ./out/x_20260418_162822.mp3
+# → ./out/x_20260418_162822.transcript.txt
+# → ./out/x_20260418_162822.log
+```
+
+明示指定したい場合は `--output ./path/to/name.mp3`。そのときは transcript/log も同じステム (拡張子前の部分) で出力される。
+
+非 ASCII 文字 (日本語フォルダ名など) は `_` に潰され、結果が空なら `podcast` にフォールバック。
 
 ## カスタマイズ
 
