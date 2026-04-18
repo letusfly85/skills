@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# md-to-podcast: 複数 Markdown を 2 人対話のポッドキャスト mp3 に変換する
+# バックエンド: Podcastfy (https://github.com/souzatharsis/podcastfy)
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG_DEFAULT="${SCRIPT_DIR}/conversation_config.yaml"
+
+usage() {
+  cat <<'USAGE'
+Usage: generate.sh --input <dir|file> [--input <path> ...] [options]
+
+Options:
+  --input PATH         入力 md のディレクトリまたはファイル (複数指定可, 必須)
+  --output PATH        出力 mp3 パス (default: ./out/podcast.mp3)
+  --llm NAME           gemini | claude | openai | ollama (default: gemini)
+  --model NAME         モデル名を明示指定 (default: LLM に応じて自動)
+  --tts NAME           edge | openai | elevenlabs | gemini (default: edge)
+  --lang CODE          出力言語 (default: ja)
+  --config PATH        conversation_config.yaml パス (default: 同梱)
+  --longform           長尺モード (30 分以上)
+  --transcript-only    台本のみ生成し TTS をスキップ
+  -h, --help           このヘルプを表示
+USAGE
+}
+
+INPUTS=()
+OUTPUT="./out/podcast.mp3"
+LLM="gemini"
+MODEL=""
+TTS="edge"
+LANG_CODE="ja"
+CONFIG="${CONFIG_DEFAULT}"
+LONGFORM=0
+TRANSCRIPT_ONLY=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --input) INPUTS+=("$2"); shift 2 ;;
+    --output) OUTPUT="$2"; shift 2 ;;
+    --llm) LLM="$2"; shift 2 ;;
+    --model) MODEL="$2"; shift 2 ;;
+    --tts) TTS="$2"; shift 2 ;;
+    --lang) LANG_CODE="$2"; shift 2 ;;
+    --config) CONFIG="$2"; shift 2 ;;
+    --longform) LONGFORM=1; shift ;;
+    --transcript-only) TRANSCRIPT_ONLY=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
+  esac
+done
+
+if [[ ${#INPUTS[@]} -eq 0 ]]; then
+  echo "error: --input is required" >&2
+  usage
+  exit 1
+fi
+
+# --- 依存チェック ---
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "error: python3 not found" >&2; exit 1
+fi
+
+if ! python3 -c "import podcastfy" >/dev/null 2>&1; then
+  echo "error: podcastfy がインストールされていません。以下を実行してください:" >&2
+  echo "  pip install podcastfy" >&2
+  exit 1
+fi
+
+# --- モデル自動選択 ---
+if [[ -z "${MODEL}" ]]; then
+  case "${LLM}" in
+    gemini) MODEL="gemini-2.5-flash" ;;
+    claude) MODEL="claude-sonnet-4-6" ;;
+    openai) MODEL="gpt-5-mini" ;;
+    ollama) MODEL="qwen2.5:14b" ;;
+    *) echo "error: unknown --llm ${LLM}" >&2; exit 1 ;;
+  esac
+fi
+
+# --- API キー確認 ---
+case "${LLM}" in
+  gemini)  : "${GEMINI_API_KEY:?GEMINI_API_KEY が未設定です}" ;;
+  claude)  : "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY が未設定です}" ;;
+  openai)  : "${OPENAI_API_KEY:?OPENAI_API_KEY が未設定です}" ;;
+  ollama)  : ;;  # OLLAMA_HOST はデフォルトで localhost:11434 を使う
+esac
+
+case "${TTS}" in
+  edge)        ;;
+  openai)      : "${OPENAI_API_KEY:?OPENAI_API_KEY が未設定です (TTS=openai)}" ;;
+  elevenlabs)  : "${ELEVENLABS_API_KEY:?ELEVENLABS_API_KEY が未設定です}" ;;
+  gemini)      : "${GEMINI_API_KEY:?GEMINI_API_KEY が未設定です (TTS=gemini)}" ;;
+  *) echo "error: unknown --tts ${TTS}" >&2; exit 1 ;;
+esac
+
+# --- 入力 md を結合 ---
+WORKDIR="$(mktemp -d)"
+trap 'rm -rf "${WORKDIR}"' EXIT
+
+COMBINED="${WORKDIR}/combined.md"
+: > "${COMBINED}"
+
+for path in "${INPUTS[@]}"; do
+  if [[ -d "${path}" ]]; then
+    while IFS= read -r -d '' f; do
+      {
+        printf '\n\n# --- source: %s ---\n\n' "${f}"
+        cat "${f}"
+      } >> "${COMBINED}"
+    done < <(find "${path}" -type f -name '*.md' -print0 | sort -z)
+  elif [[ -f "${path}" ]]; then
+    {
+      printf '\n\n# --- source: %s ---\n\n' "${path}"
+      cat "${path}"
+    } >> "${COMBINED}"
+  else
+    echo "warn: not found: ${path}" >&2
+  fi
+done
+
+if [[ ! -s "${COMBINED}" ]]; then
+  echo "error: no markdown content found in --input" >&2
+  exit 1
+fi
+
+BYTES=$(wc -c < "${COMBINED}" | tr -d ' ')
+echo "[md-to-podcast] combined input: ${BYTES} bytes, LLM=${LLM}/${MODEL}, TTS=${TTS}"
+
+# --- 出力先準備 ---
+OUT_DIR="$(dirname "${OUTPUT}")"
+mkdir -p "${OUT_DIR}"
+
+# --- Podcastfy 呼び出し ---
+PY_ARGS=(
+  "--text" "$(cat "${COMBINED}")"
+  "--llm-model-name" "${MODEL}"
+  "--conversation-config" "${CONFIG}"
+)
+
+if [[ "${LLM}" == "ollama" ]]; then
+  PY_ARGS+=("--local")
+fi
+
+if [[ "${TRANSCRIPT_ONLY}" -eq 1 ]]; then
+  PY_ARGS+=("--transcript-only")
+else
+  PY_ARGS+=("--tts-model" "${TTS}")
+fi
+
+if [[ "${LONGFORM}" -eq 1 ]]; then
+  PY_ARGS+=("--longform")
+fi
+
+echo "[md-to-podcast] running podcastfy..."
+python3 -m podcastfy.client "${PY_ARGS[@]}" | tee "${OUT_DIR}/podcastfy.log"
+
+# --- 生成物の回収 ---
+LATEST_MP3=$(ls -t ./data/audio/*.mp3 2>/dev/null | head -n 1 || true)
+LATEST_TXT=$(ls -t ./data/transcripts/*.txt 2>/dev/null | head -n 1 || true)
+
+if [[ -n "${LATEST_MP3}" && "${TRANSCRIPT_ONLY}" -eq 0 ]]; then
+  mv "${LATEST_MP3}" "${OUTPUT}"
+  echo "[md-to-podcast] audio: ${OUTPUT}"
+fi
+
+if [[ -n "${LATEST_TXT}" ]]; then
+  TRANSCRIPT_OUT="${OUT_DIR}/transcript.txt"
+  cp "${LATEST_TXT}" "${TRANSCRIPT_OUT}"
+  echo "[md-to-podcast] transcript: ${TRANSCRIPT_OUT}"
+fi
+
+echo "[md-to-podcast] done."
